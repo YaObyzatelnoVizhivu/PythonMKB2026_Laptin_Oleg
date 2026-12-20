@@ -1,4 +1,3 @@
-
 import os
 import json
 import requests
@@ -48,68 +47,42 @@ def analyze_logs(logs):
         elif event.get("event_type") == "dns":
             ip = event.get("src_ip")
             if ip:
-                dns_records.append({
-                    "ip": ip,
-                    "domain": event.get("dns", {}).get("rrname", "Неизвестный домен")
-                })
+                dns_records.append({"ip": ip, "domain": event.get("dns", {}).get("rrname", "Неизвестный домен")})
     if alert_records:
         alert_df = pd.DataFrame(alert_records)
-        ip_analysis = alert_df.groupby("ip").agg(
-            events=("severity", "count"),
-            risk_score=("points", "sum"),
-            critical_events=("severity", lambda values: int((values == 1).sum()))
-        ).reset_index()
+        ip_analysis = alert_df.groupby("ip").agg(events=("severity", "count"), risk_score=("points", "sum"), critical_events=("severity", lambda values: int((values == 1).sum()))).reset_index()
         ip_analysis = ip_analysis.sort_values("risk_score", ascending=False)
     else:
-        ip_analysis = pd.DataFrame(
-            columns=["ip", "events", "risk_score", "critical_events"]
-        )
+        ip_analysis = pd.DataFrame(columns=["ip", "events", "risk_score", "critical_events"])
     if dns_records:
         dns_df = pd.DataFrame(dns_records)
-        dns_analysis = dns_df.groupby("ip").agg(
-            dns_requests=("domain", "count"),
-            unique_domains=("domain", "nunique")
-        ).reset_index()
+        dns_analysis = dns_df.groupby("ip").agg(dns_requests=("domain", "count"), unique_domains=("domain", "nunique")).reset_index()
         dns_analysis["suspicious"] = dns_analysis["dns_requests"] >= dns_threshold
         dns_analysis = dns_analysis.sort_values("dns_requests", ascending=False)
     else:
-        dns_analysis = pd.DataFrame(
-            columns=["ip", "dns_requests", "unique_domains", "suspicious"]
-        )
+        dns_analysis = pd.DataFrame(columns=["ip", "dns_requests", "unique_domains", "suspicious"])
     print(f"Проанализировано IP с alert-событиями: {len(ip_analysis)}")
     print(f"Проанализировано IP с DNS-запросами: {len(dns_analysis)}")
     return ip_analysis, dns_analysis
 
 def get_vulnerabilities(api_key):
-    headers = {
-        "X-Api-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "query": "type:cve",
-        "skip": 0,
-        "size": 20,
-        "fields": ["id", "title", "cvss", "cvss3", "type"]
-    }
+    headers = {"X-Api-Key": api_key, "Content-Type": "application/json"}
+    payload = {"query": "type:cve", "skip": 0, "size": 20, "fields": ["id", "title", "cvss", "cvss3", "type"]}
     try:
         response = requests.post(api_url, headers=headers, json=payload, timeout=20)
         response.raise_for_status()
         data = response.json()
         if data.get("result") != "OK":
-            print(
-                "Vulners вернул ошибку:",
-                data.get("data", {}).get("error", "Неизвестная ошибка")
-            )
+            print("Сайт Vulners вернул ошибку:", data.get("data", {}).get("error", "Неизвестная ошибка"))
             return []
         records = data.get("data", {}).get("search", [])
-        print(f"Получено записей Vulners: {len(records)}")
+        print(f"Получено записей сайта Vulners: {len(records)}")
         return records
     except requests.RequestException as error:
-        print(f"Ошибка обращения к Vulners: {error}")
+        print(f"Ошибка обращения к сайту Vulners: {error}")
     except ValueError:
-        print("Не удалось обработать ответ Vulners.")
+        print("Не удалось обработать ответ сайта Vulners")
     return []
-
 
 def analyze_vulnerabilities(records):
     vulnerabilities = []
@@ -134,14 +107,13 @@ def analyze_vulnerabilities(records):
     print(f"Найдено уязвимостей с CVSS от 7: {len(vulnerabilities)}")
     return vulnerabilities
 
-
 def respond_to_threats(ip_analysis, dns_analysis, vulnerabilities):
     threats = []
     for _, row in ip_analysis.iterrows():
         if row["risk_score"] >= risk_threshold:
-            action = "Имитация блокировки IP"
+            action = "Блокировка IP"
         elif row["critical_events"] > 0:
-            action = "Уведомление о критической уязвимости"
+            action = "Уведомление о критическом событии"
         elif row["risk_score"] >= 10:
             action = "Предупреждение"
         else:
@@ -172,28 +144,17 @@ def respond_to_threats(ip_analysis, dns_analysis, vulnerabilities):
     return threats
 
 def print_threats(threats):
-    print()
-    print("Результаты анализа и реагирования:")
+    print("\nРезультаты анализа и реагирования:")
     if not threats:
         print("Угроз не обнаружено.")
         return
     for threat in threats:
         if threat["type"] == "Сетевая угроза":
-            print(
-                f"IP: {threat['ip']} | Риск: {threat['risk_score']} | "
-                f"События: {threat['events']} | {threat['action']}"
-            )
+            print(f"IP: {threat['ip']} | Риск: {threat['risk_score']} | События: {threat['events']} | {threat['action']}")
         elif threat["type"] == "Подозрительная DNS-активность":
-            print(
-                f"IP: {threat['ip']} | DNS-запросы: {threat['dns_requests']} | "
-                f"Уникальные домены: {threat['unique_domains']} | "
-                f"{threat['action']}"
-            )
+            print(f"IP: {threat['ip']} | DNS-запросы: {threat['dns_requests']} | Уникальные домены: {threat['unique_domains']} | {threat['action']}")
         else:
-            print(
-                f"CVE: {threat['cve']} | CVSS: {threat['cvss']} | "
-                f"{threat['action']}"
-            )
+            print(f"CVE: {threat['cve']} | CVSS: {threat['cvss']} | {threat['action']}")
 
 def send_telegram_notification(threats):
     if not threats:
@@ -203,44 +164,21 @@ def send_telegram_notification(threats):
     if not token or not chat_id:
         print("Настройки Telegram не найдены в файле .env.")
         return
-    message = [
-        "Обнаружены угрозы!",
-        "",
-        f"Всего записей: {len(threats)}",
-        ""
-    ]
+    message = ["Обнаружены угрозы", "", f"Всего записей: {len(threats)}", ""]
     for threat in threats:
         if threat["type"] == "Сетевая угроза":
-            message.append(
-                f"Сетевая угроза: {threat['ip']}\n"
-                f"Риск: {threat['risk_score']}\n"
-                f"События: {threat['events']}\n"
-                f"Действие: {threat['action']}"
-            )
+            message.append(f"Сетевая угроза: {threat['ip']}\nРиск: {threat['risk_score']}\nСобытия: {threat['events']}\n{threat['action']}")
         elif threat["type"] == "Подозрительная DNS-активность":
-            message.append(
-                f"Подозрительная DNS-активность: {threat['ip']}\n"
-                f"DNS-запросы: {threat['dns_requests']}\n"
-                f"Уникальные домены: {threat['unique_domains']}\n"
-                f"Действие: {threat['action']}"
-            )
+            message.append(f"Подозрительная DNS-активность: {threat['ip']}\nDNS-запросы: {threat['dns_requests']}\nУникальные домены: {threat['unique_domains']}\n{threat['action']}")
         else:
-            message.append(
-                f"Уязвимость: {threat['cve']}\n"
-                f"CVSS: {threat['cvss']}\n"
-                f"Действие: {threat['action']}"
-            )
+            message.append(f"Уязвимость: {threat['cve']}\nCVSS: {threat['cvss']}\n{threat['action']}")
         message.append("")
     text = "\n".join(message)
     if len(text) > 4000:
         text = text[:3950] + "\n\nСообщение сокращено."
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     try:
-        response = requests.post(
-            url,
-            json={"chat_id": chat_id.strip(), "text": text},
-            timeout=15
-        )
+        response = requests.post(url, json={"chat_id": chat_id.strip(), "text": text}, timeout=15)
         response.raise_for_status()
         if not response.json().get("ok"):
             print("Telegram не подтвердил отправку уведомления.")
@@ -258,13 +196,7 @@ def create_report(ip_analysis, dns_analysis, vulnerabilities, threats):
         "threats": threats
     }
     with open(report_file, "w", encoding="utf-8") as file:
-        json.dump(
-            report,
-            file,
-            ensure_ascii=False,
-            indent=4,
-            allow_nan=False
-        )
+        json.dump(report, file, ensure_ascii=False, indent=4, allow_nan=False)
     print(f"Отчёт сохранён: {report_file}")
 
 def create_chart(ip_analysis, dns_analysis):
@@ -277,10 +209,7 @@ def create_chart(ip_analysis, dns_analysis):
     if not chart_data:
         print("Нет данных для построения графика.")
         return
-    chart_df = pd.DataFrame(
-        list(chart_data.items()),
-        columns=["ip", "total_events"]
-    )
+    chart_df = pd.DataFrame(list(chart_data.items()), columns=["ip", "total_events"])
     chart_df = chart_df.sort_values("total_events", ascending=False)
     plt.figure(figsize=(10, 6))
     plt.bar(chart_df["ip"], chart_df["total_events"])
@@ -293,25 +222,16 @@ def create_chart(ip_analysis, dns_analysis):
     print(f"График сохранён: {chart_file}")
 
 def main():
-        api_key = load_configuration()
-        logs = load_logs()
-        ip_analysis, dns_analysis = analyze_logs(logs)
-        vulnerability_records = get_vulnerabilities(api_key)
-        vulnerabilities = analyze_vulnerabilities(vulnerability_records)
-        threats = respond_to_threats(
-            ip_analysis,
-            dns_analysis,
-            vulnerabilities
-        )
-        print_threats(threats)
-        send_telegram_notification(threats)
-        create_report(
-            ip_analysis,
-            dns_analysis,
-            vulnerabilities,
-            threats
-        )
-        create_chart(ip_analysis, dns_analysis)
+    api_key = load_configuration()
+    logs = load_logs()
+    ip_analysis, dns_analysis = analyze_logs(logs)
+    vulnerability_records = get_vulnerabilities(api_key)
+    vulnerabilities = analyze_vulnerabilities(vulnerability_records)
+    threats = respond_to_threats(ip_analysis, dns_analysis, vulnerabilities)
+    print_threats(threats)
+    send_telegram_notification(threats)
+    create_report(ip_analysis, dns_analysis, vulnerabilities, threats)
+    create_chart(ip_analysis, dns_analysis)
 
 if __name__ == "__main__":
     main()
